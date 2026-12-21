@@ -120,7 +120,7 @@ class _UserScreenState() extends ConsumerState<UserScreen> {
       body: userScreenData.when(
         data: (data) => _UserProfileListView(
           data,
-          isLoading,
+          isLoading || userScreenData.isLoading,
           setIsLoading,
           onRefresh: () => ref.refresh(_userScreenDataProvider(widget.user.id).future),
         ),
@@ -167,6 +167,7 @@ class const _UserProfileListView(
     final nbOfGames = user.count?.all ?? 0;
     final authUser = ref.watch(authControllerProvider);
     final kidMode = ref.watch(kidModeProvider);
+    final isBlocking = user.blocking == true;
 
     if (user.disabled == true) {
       return Center(child: Text(context.l10n.settingsThisAccountIsClosed, style: Styles.bold));
@@ -175,7 +176,10 @@ class const _UserProfileListView(
     Future<void> userAction(Future<void> Function() action) async {
       setIsLoading(true);
       try {
-        await action.call().then((_) => ref.invalidate(_userScreenDataProvider(user.id)));
+        await action();
+        if (context.mounted) {
+          ref.invalidate(_userScreenDataProvider(user.id));
+        }
       } finally {
         setIsLoading(false);
       }
@@ -207,12 +211,14 @@ class const _UserProfileListView(
                         ),
                       ),
                       if (authUser != null) ...[
-                        if (user.canChallenge != null)
+                        if (!isBlocking && user.canChallenge != null)
                           Expanded(
                             child: _UserActionButton(
                               icon: LichessIcons.crossed_swords,
                               label: context.l10n.challengeChallengeToPlay,
-                              onPressed: user.canChallenge == true
+                              onPressed: isLoading
+                                  ? null
+                                  : user.canChallenge == true
                                   ? () => UserScreen.challengeUser(
                                       user.lightUser,
                                       context: context,
@@ -224,21 +230,23 @@ class const _UserProfileListView(
                                     ),
                             ),
                           ),
-                        if (user.blocking != true && !user.isBot && kidMode.value == false)
+                        if (!isBlocking && !user.isBot && kidMode.value == false)
                           Expanded(
                             child: _UserActionButton(
                               icon: Icons.chat_bubble_outline,
                               label: context.l10n.composeMessage,
-                              onPressed: () {
-                                Navigator.of(context).pushHidingTabBar(
-                                  ConversationScreen.buildRoute(
-                                    user: user.lightUser.copyWith(isOnline: data.isOnline),
-                                  ),
-                                );
-                              },
+                              onPressed: isLoading
+                                  ? null
+                                  : () {
+                                      Navigator.of(context).pushHidingTabBar(
+                                        ConversationScreen.buildRoute(
+                                          user: user.lightUser.copyWith(isOnline: data.isOnline),
+                                        ),
+                                      );
+                                    },
                             ),
                           ),
-                        if (user.followable == true && user.following != true)
+                        if (!isBlocking && user.followable == true && user.following != true)
                           Expanded(
                             child: _UserActionButton(
                               icon: Icons.person_add_outlined,
@@ -249,11 +257,13 @@ class const _UserProfileListView(
                                       await userAction(
                                         () => ref.read(relationRepositoryProvider).follow(user.id),
                                       );
-                                      ref.invalidate(followingProvider);
+                                      if (context.mounted) {
+                                        ref.invalidate(followingProvider);
+                                      }
                                     },
                             ),
                           )
-                        else if (user.following == true)
+                        else if (!isBlocking && user.following == true)
                           Expanded(
                             child: _UserActionButton(
                               icon: Icons.person_remove_outlined,
@@ -265,7 +275,9 @@ class const _UserProfileListView(
                                         () =>
                                             ref.read(relationRepositoryProvider).unfollow(user.id),
                                       );
-                                      ref.invalidate(followingProvider);
+                                      if (context.mounted) {
+                                        ref.invalidate(followingProvider);
+                                      }
                                     },
                             ),
                           ),
@@ -274,7 +286,7 @@ class const _UserProfileListView(
                             semanticsLabel: context.l10n.more,
                             consumeOutsideTap: true,
                             actions: [
-                              if (user.following != true && user.blocking != true)
+                              if (user.following != true && !isBlocking)
                                 ContextMenuAction(
                                   icon: Icons.block_outlined,
                                   label: context.l10n.block,
@@ -284,7 +296,7 @@ class const _UserProfileListView(
                                           () => ref.read(relationRepositoryProvider).block(user.id),
                                         ),
                                 )
-                              else if (user.blocking == true)
+                              else if (isBlocking)
                                 ContextMenuAction(
                                   icon: Icons.block_outlined,
                                   label: context.l10n.unblock,
